@@ -1,0 +1,104 @@
+<?php
+
+declare(strict_types=1);
+
+namespace App\Http;
+
+use App\Files\FilesClient;
+use App\Share\ShareQueries;
+use Psr\Log\LoggerInterface;
+use Symfony\Component\HttpFoundation\Request;
+use Symfony\Component\HttpFoundation\Response;
+use Symfony\Component\HttpFoundation\StreamedResponse;
+use Symfony\Component\HttpKernel\Attribute\AsController;
+use Symfony\Component\Routing\Attribute\Route;
+use Symfony\Contracts\HttpClient\Exception\ExceptionInterface;
+
+/**
+ * The public route, share.<domain>/<token>: the one way from the internet to a private file.
+ * It only reads: the file is streamed from the files service (as shares, with `Range` passed
+ * on, so a video can be played from any point). An unknown, expired or revoked link gets the
+ * same 404.
+ */
+#[AsController]
+final class ShareController
+{
+    /** Passed on from the files service as they are. */
+    private const HEADERS = ['content-type', 'content-length', 'content-range', 'accept-ranges', 'etag', 'last-modified'];
+
+    /** Types a browser would run (scripts in HTML, SVG, XML): downloaded, never shown. */
+    private const ACTIVE_TYPES = '~^(text/html|application/xhtml\+xml|image/svg\+xml|text/xml|application/xml)~i';
+
+    public function __construct(
+        private readonly ShareQueries $queries,
+        private readonly FilesClient $files,
+        private readonly LoggerInterface $logger,
+    ) {
+    }
+
+    #[Route('/{token}', requirements: ['token' => '[A-Za-z0-9_-]{22}'], methods: ['GET', 'HEAD'])]
+    public function download(Request $request, string $token): Response
+    {
+        $share = $this->queries->findActiveByToken($token);
+        if ($share === null) {
+            return self::notFound();
+        }
+        $range = $request->headers->get('Range');
+        try {
+            $answer = $this->files->open($share['fileId'], $range, $request->isMethod('HEAD'));
+            $status = $answer->getStatusCode();
+            $headers = $answer->getHeaders(false);
+        } catch (ExceptionInterface $error) {
+            $this->logger->error('The files service did not answer for a share', ['share' => $share['id'], 'error' => $error->getMessage()]);
+
+            return new Response('The file cannot be served right now.', 502, self::safety());
+        }
+        if (!in_array($status, [200, 206, 416], true)) {
+            // The file is gone (deleted in files) or the files service refused: the link no longer works.
+            $this->logger->warning('A share points to a file the files service does not serve', ['share' => $share['id'], 'status' => $status]);
+
+            return self::notFound();
+        }
+        if ($request->isMethod('GET') && $status !== 416 && ($range === null || preg_match('/^bytes=0-/', $range) === 1)) {
+            $this->queries->recordView($share['id']);
+        }
+
+        $out = self::safety();
+        foreach (self::HEADERS as $name) {
+            if (isset($headers[$name][0])) {
+                $out[$name] = $headers[$name][0];
+            }
+        }
+        $type = $out['content-type'] ?? 'application/octet-stream';
+        $disposition = preg_match(self::ACTIVE_TYPES, $type) === 1 ? 'attachment' : 'inline';
+        $out['Content-Disposition'] = sprintf("%s; filename*=UTF-8''%s", $disposition, rawurlencode($share['fileName']));
+
+        if ($request->isMethod('HEAD')) {
+            return new Response('', $status, $out);
+        }
+
+        return new StreamedResponse(function () use ($answer): void {
+            foreach ($this->files->stream($answer) as $chunk) {
+                echo $chunk;
+                flush();
+            }
+        }, $status, $out);
+    }
+
+    /** @return array<string, string> */
+    private static function safety(): array
+    {
+        return [
+            'X-Robots-Tag' => 'noindex, nofollow',
+            'X-Content-Type-Options' => 'nosniff',
+            'Referrer-Policy' => 'no-referrer',
+            'Content-Security-Policy' => "default-src 'none'; sandbox",
+            'Cache-Control' => 'private, max-age=0',
+        ];
+    }
+
+    private static function notFound(): Response
+    {
+        return new Response('This link does not exist, has expired, or was revoked.', 404, self::safety() + ['Content-Type' => 'text/plain; charset=utf-8']);
+    }
+}

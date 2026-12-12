@@ -1,0 +1,64 @@
+# Services are autowired; configuration values are bound explicitly by argument name.
+services:
+    _defaults:
+        autowire: true
+        autoconfigure: true
+        bind:
+            string $serviceName: 'shares'
+            string $messageBrokerHost: '%env(MESSAGE_BROKER_HOST)%'
+            string $schemaDir: '%kernel.project_dir%/schema'
+            string $filesUrl: '%env(FILES_URL)%'
+            string $shareBaseUrl: '%env(SHARE_BASE_URL)%'
+            string $serviceTokenSecret: '%env(SERVICE_TOKEN_SECRET)%'
+
+    App\:
+        resource: '../src/'
+        exclude: '../src/Kernel.php'
+
+    # The Prometheus bundle's registry, for this service's own gauges.
+    Prometheus\CollectorRegistry: '@prometheus_metrics_bundle.collector_registry'
+
+    # Every purger runs in PurgeRunner (links revoked or expired 30 days ago).
+    _instanceof:
+        PersonalHub\Sdk\Purge\Purger:
+            tags: [platform.purger]
+
+    Psr\Clock\ClockInterface:
+        class: Tkotosz\CloudEventsOutbox\SystemClock
+
+    # --- Events (tkotosz/cloudevents-outbox): recorded into the outbox transport in the
+    # change's transaction, forwarded by the worker to the `events` exchange.
+    Tkotosz\CloudEventsOutbox\EventRecorder:
+        arguments:
+            $outbox: '@Tkotosz\CloudEventsOutbox\Messenger\MessengerOutbox'
+            $source: 'shares'
+            $extensionProviders:
+                - '@Tkotosz\CloudEventsOutbox\TraceContext'
+                - '@App\Events\CorrelationIdExtension'
+    Tkotosz\CloudEventsOutbox\TraceContext: ~
+    Tkotosz\CloudEventsOutbox\Messenger\MessengerOutbox:
+        arguments: ['@messenger.default_bus', '@doctrine.dbal.default_connection']
+    Tkotosz\CloudEventsOutbox\Messenger\CloudEventSerializer: ~
+    # From the outbox transport only, so the events it sends are not handled again.
+    Tkotosz\CloudEventsOutbox\Messenger\ForwardToBroker:
+        arguments: ['@messenger.default_bus', 'events', '@logger']
+        tags: [{ name: messenger.message_handler, from_transport: outbox }]
+
+    # --- Platform conventions (tkotosz/personal-hub-sdk)
+    PersonalHub\Sdk\Correlation\CorrelationId: ~
+    PersonalHub\Sdk\Symfony\CorrelationIdListener:
+        tags:
+            - { name: kernel.event_listener, event: kernel.request, method: onRequest, priority: 1000 }
+            - { name: kernel.event_listener, event: kernel.response, method: onResponse }
+            - { name: kernel.event_listener, event: kernel.terminate, method: onTerminate }
+    PersonalHub\Sdk\Logging\LogContext:
+        tags: [monolog.processor]
+    PersonalHub\Sdk\Purge\PurgeRunner:
+        arguments:
+            $purgers: !tagged_iterator platform.purger
+    PersonalHub\Sdk\Purge\PurgeCommand:
+        tags: [console.command]
+    PersonalHub\Sdk\Symfony\PurgeSchedule:
+        tags: [{ scheduler.schedule_provider: { name: default } }]
+    PersonalHub\Sdk\Symfony\PurgeDeletedHandler:
+        tags: [messenger.message_handler]

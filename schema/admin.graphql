@@ -1,0 +1,71 @@
+extend schema @link(url: "https://specs.apollo.dev/federation/v2.3", import: ["@key", "@shareable"])
+
+"Point in time, UTC, ISO 8601."
+scalar DateTime
+
+"A file of the files service; the gateways fill in its fields from there."
+type File @key(fields: "id", resolvable: false) {
+  id: ID!
+}
+
+"A public link to one file: anyone with the link can download the file until it expires or is revoked."
+type Share @key(fields: "id") {
+  id: ID!
+  "The public address: https://share.<domain>/<token>."
+  url: String!
+  file: File!
+  "The file's name when the link was made (the download's name)."
+  fileName: String!
+  "Who made the link: `owner`, or a service's name."
+  createdBy: String!
+  createdAt: DateTime!
+  "Null: the link does not expire."
+  expiresAt: DateTime
+  revokedAt: DateTime
+  "Downloads through the link (requests from the start of the file)."
+  views: Int!
+  lastViewedAt: DateTime
+  "Not revoked and not expired: the link works."
+  active: Boolean!
+}
+
+type ShareConnection {
+  nodes: [Share!]!
+  pageInfo: PageInfo!
+  totalCount: Int!
+}
+
+type PageInfo @shareable {
+  hasNextPage: Boolean!
+  endCursor: String
+}
+
+type UserError @shareable {
+  path: [String!]
+  code: String!
+  message: String!
+}
+
+type SharePayload {
+  share: Share
+  userErrors: [UserError!]!
+}
+
+input CreateShareInput {
+  fileId: ID!
+  "Days until the link stops working, 1 to 3650; null: never."
+  expiresInDays: Int = 30
+}
+
+type Query {
+  "Newest first. The owner sees every link; a service sees the links it made."
+  shares(first: Int = 20, after: String, fileId: ID, activeOnly: Boolean = false): ShareConnection!
+  share(id: ID!): Share
+}
+
+type Mutation {
+  "A new public link to a file the caller may read."
+  createShare(input: CreateShareInput!): SharePayload!
+  "The link stops working at once. The owner revokes any link; a service only its own."
+  revokeShare(id: ID!): SharePayload!
+}

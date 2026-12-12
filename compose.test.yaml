@@ -1,0 +1,32 @@
+# The tests on their own, without the platform: `make test` (project personal-hub-shares-test).
+# A PostgreSQL of their own; the files service is a stand-in the tests start inside the test
+# container (tests/Fake, port 58300).
+name: personal-hub-shares-test
+
+services:
+  test-database:
+    image: postgres:18.7-alpine
+    environment: { POSTGRES_USER: shares, POSTGRES_PASSWORD: shares, POSTGRES_DB: shares }
+    healthcheck:
+      test: pg_isready -h 127.0.0.1 -U shares
+      interval: 2s
+      retries: 30
+
+  shares-test:
+    build: { context: ., target: dev }
+    image: personal-hub/shares-dev
+    user: ${HOST_UID:-1000}:${HOST_GID:-1000}
+    environment:
+      APP_ENV: test
+      APP_SECRET: test
+      COMPOSER_HOME: /tmp/composer
+      DATABASE_URL: postgresql://shares:shares@test-database:5432/shares?serverVersion=18
+      MESSAGE_BROKER_DSN: amqp://unused:unused@127.0.0.1:5672/%2f/events
+      MESSAGE_BROKER_HOST: 127.0.0.1
+      SERVICE_TOKEN_SECRET: test-secret-of-at-least-32-characters-for-shares
+      FILES_URL: http://127.0.0.1:58300
+      SHARE_BASE_URL: https://share.test
+    volumes:
+      - .:/app
+    depends_on:
+      test-database: { condition: service_healthy }

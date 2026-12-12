@@ -1,0 +1,95 @@
+# shares's containers. They join the platform's network (personal-hub must be running), where
+# the gateways reach `shares:8080`, shares reaches the files service, and the collector reads its
+# logs and metrics. The one route from outside: share.<domain>/<token>.
+name: personal-hub-shares
+
+x-logging: &logging
+  driver: json-file
+  options: { max-size: 10m, max-file: "3" }
+
+x-environment: &environment
+  APP_SECRET: ${APP_SECRET}
+  # From the platform's bin/add-service (written into .env).
+  DATABASE_URL: ${DATABASE_URL}
+  MESSAGE_BROKER_DSN: ${MESSAGE_BROKER_URL}/events
+  MESSAGE_BROKER_HOST: message-broker
+  # Checks callers' identity tokens and makes its own (bin/add-service --checks-tokens).
+  SERVICE_TOKEN_SECRET: ${SERVICE_TOKEN_SECRET}
+  FILES_URL: http://files:8080
+  # The public links' address.
+  SHARE_BASE_URL: https://${SHARE_HOST}
+  OTEL_PHP_AUTOLOAD_ENABLED: "true"
+  OTEL_SERVICE_NAME: shares
+  OTEL_TRACES_EXPORTER: otlp
+  OTEL_METRICS_EXPORTER: none
+  OTEL_LOGS_EXPORTER: none
+  OTEL_EXPORTER_OTLP_PROTOCOL: http/json
+  OTEL_EXPORTER_OTLP_ENDPOINT: http://telemetry-collector:4318
+  OTEL_PROPAGATORS: tracecontext
+
+services:
+  # Runs the migrations and declares the events exchange, then exits; shares starts after it.
+  shares-migrate:
+    build: { context: ., target: prod }
+    image: ${IMAGE_NAME_PREFIX:-personal-hub/}shares:${IMAGE_TAG:-latest}
+    command: sh -c 'bin/console doctrine:migrations:migrate --no-interaction --allow-no-migration && bin/console messenger:setup-transports events'
+    environment: *environment
+    healthcheck: { disable: true }
+    logging: *logging
+
+  shares:
+    restart: unless-stopped
+    image: ${IMAGE_NAME_PREFIX:-personal-hub/}shares:${IMAGE_TAG:-latest}
+    environment: *environment
+    labels:
+      # Its GraphQL endpoint, for the platform's bin/compose-schema (admin only: no public data).
+      personal-hub.subgraph: shares
+      personal-hub.subgraph.admin: http://shares:8080/graphql/admin
+      # Its /metrics port, for the platform's collector.
+      personal-hub.metrics: "8080"
+      # It serves any shared file, so it may read every folder of the files service.
+      personal-hub.files.read: "*"
+      # The public route: share.<domain>/<token> only (22 characters); nothing else of the
+      # service (GraphQL, health, metrics) is reachable from outside.
+      traefik.enable: "true"
+      traefik.http.routers.shares.rule: Host(`${SHARE_HOST}`) && PathRegexp(`^/[A-Za-z0-9_-]{22}$$`)
+      traefik.http.routers.shares.middlewares: shares-rate-limit
+      traefik.http.middlewares.shares-rate-limit.ratelimit.average: "10"
+      traefik.http.middlewares.shares-rate-limit.ratelimit.burst: "30"
+      traefik.http.services.shares.loadbalancer.server.port: "8080"
+    depends_on:
+      shares-migrate: { condition: service_completed_successfully }
+    logging: *logging
+
+  # Sends outbox events to the broker and runs the service's scheduled jobs.
+  shares-worker:
+    restart: unless-stopped
+    image: ${IMAGE_NAME_PREFIX:-personal-hub/}shares:${IMAGE_TAG:-latest}
+    command: bin/console messenger:consume outbox scheduler_default --no-interaction
+    environment:
+      <<: *environment
+      # A long-running worker exports each span as it ends (batches would wait for the next one).
+      OTEL_PHP_TRACES_PROCESSOR: simple
+    healthcheck: { disable: true }
+    depends_on:
+      shares-migrate: { condition: service_completed_successfully }
+    logging: *logging
+
+  # One-off: tests and static analysis against the mounted source (make test / make lint).
+  shares-dev:
+    build: { context: ., target: dev }
+    image: personal-hub/shares-dev
+    profiles: [tools]
+    user: ${HOST_UID:-1000}:${HOST_GID:-1000}
+    environment:
+      <<: *environment
+      APP_ENV: test
+      COMPOSER_HOME: /tmp/composer
+    volumes:
+      - .:/app
+    logging: *logging
+
+networks:
+  default:
+    name: personal-hub_default
+    external: true
