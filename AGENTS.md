@@ -1,6 +1,8 @@
 # AGENTS.md
 
-shares is a platform service of personal-hub (`tkotosz/personal-hub`): public links to private
+shares is a platform service of personal-hub (`tkotosz/personal-hub`; its
+`docs/architecture.md`, "Platform services": the platform runs it from a pinned image of this
+repository, no deploy of its own): public links to private
 files of the files service. A headless GraphQL subgraph (Symfony on FrankenPHP, built from the
 hello template) with an outbox for its events, and the one public route to private files,
 `share.<domain>/<token>`. personal-hub's `docs/architecture.md` and `contract/files.md` are the
@@ -13,16 +15,20 @@ source of truth for the service contract, identity tokens and the files service'
   `tests/bootstrap.php` inside the test container on port 58300). No platform needed. Tests run
   in transactions that are rolled back.
 - `make lint` — PHPStan.
-- `make up` (personal-hub running beside it, `../personal-hub` or `PLATFORM_DIR`) — creates
-  `.env` (app secret; database, broker user, `SERVICE_TOKEN` and `SERVICE_TOKEN_SECRET` through
-  personal-hub's `bin/add-service shares <env> --checks-tokens`), builds, starts shares on the
-  platform's network, composes the gateways' schemas. `make down` stops it.
-- `make deploy` — deploys the latest `main` commit to the server once GitHub Actions has pushed
-  its image (needs personal-hub's `.env.production` and the deploy key). Not done yet: the
-  repository has no remote.
+- `make image` — builds the release image locally, `tkotosz/personal-hub-shares:<VERSION>` (the
+  Makefile's `VERSION`), as the image workflow publishes it; personal-hub's `compose.yaml` pins
+  that tag.
+- `make dev` — with personal-hub running beside this repository (`../personal-hub` or
+  `PLATFORM_DIR`): runs this checkout's build in the platform instead of the pinned image
+  (`compose.platform-dev.yaml`), then composes the schemas; `make dev-stop` goes back.
+- **A release:** bump `VERSION`, commit, tag `v<VERSION>`, push (the image workflow publishes
+  it), then bump the pin in personal-hub's `compose.yaml`. How the platform runs shares
+  (environment, labels with the public route, its settings in
+  `var/platform-services/shares.env`) is in personal-hub.
 
-The shares screens are in personal-hub's admin app; the tools for Claude in personal-hub's
-`platform/gateways/mcp/tools/shares.graphql` (`shares_create` marked destructive).
+The shares screens are in the admin app (`personal-hub-admin`); its tools for Claude are
+`mcp-tools/admin.graphql` (`GET /mcp-tools/admin.graphql`; `shares_create` is marked
+`confirm: "always"`, `shares_revoke` is destructive by its name).
 
 ## Layout
 
@@ -36,8 +42,11 @@ The shares screens are in personal-hub's admin app; the tools for Claude in pers
   ago).
 - `src/Http/ShareController.php`: the public route; `GraphQLController.php`: the admin
   subgraph; `OperationsController.php`: health and metrics.
-- `compose.yaml`: the labels for the subgraph, metrics, the files grant and the public route
-  (only paths of 22-character tokens reach the service from outside).
+- `mcp-tools/admin.graphql`: its tools for Claude (`McpToolsController` serves it).
+- `compose.test.yaml`: the standalone checks; `compose.platform-dev.yaml`: `make dev`'s image
+  swap. The platform's definition (labels for the subgraph, metrics, the files grant and the
+  public route: only paths of 22-character tokens reach the service from outside) is in
+  personal-hub's `compose.yaml`.
 
 ## Rules that are easy to break
 

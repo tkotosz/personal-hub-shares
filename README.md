@@ -13,4 +13,5 @@ revoked. The owner sees and revokes every link in the admin app.
 - The public route streams the file from the files service with `Range` passed on (a video plays
   from any point); views are counted from requests that start at the beginning of the file.
 
-See `AGENTS.md` for building and testing.
+A platform service: personal-hub runs it from a pinned image of this repository (no deploy of
+its own). See `AGENTS.md` for building, testing, `make dev` and releases.

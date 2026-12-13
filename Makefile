@@ -1,23 +1,28 @@
-# shares's tasks. Needs personal-hub running beside it (../personal-hub, or PLATFORM_DIR).
+# shares's tasks. `make test` and `make lint` run on their own; `make dev` puts this checkout's
+# build into personal-hub's running platform (../personal-hub, or PLATFORM_DIR).
 export HOST_UID := $(shell id -u)
 export HOST_GID := $(shell id -g)
 PLATFORM_DIR ?= ../personal-hub
-RUN := docker compose run --rm --no-TTY
+IMAGE := tkotosz/personal-hub-shares
+# This repository's release: personal-hub's compose.yaml pins tkotosz/personal-hub-shares:<VERSION>
+# (a release: bump it, tag vVERSION, push; the image workflow publishes it).
+VERSION := 0.1.0
+PLATFORM := docker compose --project-directory $(PLATFORM_DIR) -f $(PLATFORM_DIR)/compose.yaml
+CONTAINERS := shares-migrate shares shares-worker
 
-.PHONY: setup up down logs test lint deploy
+.PHONY: image dev dev-stop test lint
 
-setup: ## Create .env, shares's database and broker user (in the running platform)
-	PLATFORM_DIR=$(PLATFORM_DIR) bin/setup
+image: ## Build the release image locally, as the image workflow publishes it ($(IMAGE):$(VERSION))
+	docker build -q --target prod -t $(IMAGE):$(VERSION) .
 
-up: setup ## Build and start shares next to the platform, then compose the gateways' schemas
-	docker compose up -d --build --wait shares shares-migrate shares-worker
+dev: ## Run this checkout's build in personal-hub's running platform instead of the pinned image
+	docker build -q --target prod -t $(IMAGE):dev .
+	$(PLATFORM) -f $(CURDIR)/compose.platform-dev.yaml up -d --wait $(CONTAINERS)
 	$(MAKE) -C $(PLATFORM_DIR) compose-schema
 
-down: ## Stop shares (its data stays in the platform's database)
-	docker compose down
-
-logs:
-	docker compose logs -f
+dev-stop: ## Back to the pinned image in personal-hub's platform
+	$(PLATFORM) up -d --wait $(CONTAINERS)
+	$(MAKE) -C $(PLATFORM_DIR) compose-schema
 
 test: ## PHPUnit on its own (compose.test.yaml: a PostgreSQL and a stand-in files service; no platform needed)
 	docker compose -f compose.test.yaml build -q shares-test
@@ -27,6 +32,3 @@ test: ## PHPUnit on its own (compose.test.yaml: a PostgreSQL and a stand-in file
 lint: ## PHPStan
 	docker compose -f compose.test.yaml build -q shares-test
 	docker compose -f compose.test.yaml run --rm --no-TTY --no-deps shares-test sh -c 'composer install -q --no-progress && vendor/bin/phpstan analyse --no-progress --memory-limit=512M'
-
-deploy: ## Deploy the latest main commit to the server once its image is on Docker Hub
-	PLATFORM_DIR=$(PLATFORM_DIR) bin/deploy
