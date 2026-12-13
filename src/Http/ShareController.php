@@ -37,10 +37,12 @@ final class ShareController
 
     /**
      * Video and audio: the browser's player page loads the file again as media, so that load is
-     * allowed, from this origin only. `allow-same-origin` keeps the page on this origin (in a
-     * plain sandbox it is `null` and the load fails as cross-origin); scripts stay blocked.
+     * allowed, from this origin only. No `sandbox`: Safari draws its player's controls and
+     * layout with scripts of its own, and in a sandboxed page the video stays a small frame
+     * without controls. Nothing else may load (`default-src 'none'`), and the answer is a
+     * video or audio file, which has no scripts of its own.
      */
-    private const MEDIA_POLICY = "default-src 'none'; media-src 'self'; sandbox allow-same-origin";
+    private const MEDIA_POLICY = "default-src 'none'; media-src 'self'";
 
     public function __construct(
         private readonly ShareQueries $queries,
