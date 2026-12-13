@@ -2,7 +2,7 @@
 
 /*
  * A stand-in for personal-hub's files service, for shares' tests: `HEAD`/`GET /ids/<id>` (one
- * `Range`) and the GraphQL `file(id) { name }`, with identity tokens checked as the contract
+ * `Range`, the `X-File-Path` header), with identity tokens checked as the contract
  * says (`<caller>.<HMAC>` with SERVICE_TOKEN_SECRET). Its files are fixed (FIXTURES below); a
  * service reads its own folder, `shares` every folder, the owner every folder.
  */
@@ -13,6 +13,7 @@ const FIXTURES = [
     '0193c1a0-0000-7000-8000-000000000001' => ['wornways/videos/ride.mp4', 'video/mp4', 'not really a video, 0123456789'],
     '0193c1a0-0000-7000-8000-000000000002' => ['notes/private.txt', 'text/plain', 'a note'],
     '0193c1a0-0000-7000-8000-000000000003' => ['wornways/map.svg', 'image/svg+xml', '<svg xmlns="http://www.w3.org/2000/svg"/>'],
+    '0193c1a0-0000-7000-8000-000000000004' => ['wornways/videos/Ősz túra, 2026.mp4', 'video/mp4', 'autumn'],
 ];
 
 function token(string $caller): string
@@ -30,13 +31,6 @@ if ($caller === null) {
 $readable = static fn (string $path): bool => in_array($caller, ['owner', 'shares'], true) || explode('/', $path)[0] === $caller;
 $uri = parse_url($_SERVER['REQUEST_URI'], PHP_URL_PATH);
 
-if ($uri === '/graphql/admin') {
-    $body = json_decode((string) file_get_contents('php://input'), true);
-    $file = FIXTURES[$body['variables']['id'] ?? ''] ?? null;
-    header('Content-Type: application/json');
-    echo json_encode(['data' => ['file' => $file !== null && $readable($file[0]) ? ['name' => basename($file[0])] : null]]);
-    exit;
-}
 if (preg_match('~^/ids/(.+)$~', $uri, $m) !== 1 || !isset(FIXTURES[rawurldecode($m[1])])) {
     http_response_code(404);
     exit;
@@ -66,6 +60,7 @@ header('Content-Length: ' . ($end - $start + 1));
 header('ETag: "' . hash('sha256', $bytes) . '"');
 header('Accept-Ranges: bytes');
 header('Last-Modified: Sat, 12 Dec 2026 10:00:00 GMT');
+header('X-File-Path: ' . implode('/', array_map('rawurlencode', explode('/', $path))));
 if ($_SERVER['REQUEST_METHOD'] === 'GET') {
     echo substr($bytes, $start, $end - $start + 1);
 }

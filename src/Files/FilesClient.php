@@ -26,35 +26,29 @@ final class FilesClient
     ) {
     }
 
-    public function access(Caller $caller, string $fileId): FileAccess
+    /**
+     * One `HEAD /ids/<id>` with the caller's token: whether the caller may read the file, and
+     * its name (the last segment of `X-File-Path`, percent-encoded there).
+     */
+    public function lookup(Caller $caller, string $fileId): FileLookup
     {
         try {
-            $status = $this->request('HEAD', '/ids/' . rawurlencode($fileId), $caller->name)->getStatusCode();
+            $response = $this->request('HEAD', '/ids/' . rawurlencode($fileId), $caller->name);
+            $status = $response->getStatusCode();
+            $path = $response->getHeaders(false)['x-file-path'][0] ?? null;
         } catch (ExceptionInterface) {
-            return FileAccess::Unavailable;
+            return new FileLookup(FileAccess::Unavailable, null);
         }
-
-        return match ($status) {
+        $access = match ($status) {
             200 => FileAccess::Readable,
             404 => FileAccess::NotFound,
             403 => FileAccess::Forbidden,
             default => FileAccess::Unavailable,
         };
-    }
+        $segments = is_string($path) ? explode('/', $path) : [];
+        $name = rawurldecode((string) end($segments));
 
-    /** The file's name, from the files service's GraphQL; null when it cannot be read. */
-    public function name(string $fileId): ?string
-    {
-        try {
-            $answer = $this->request('POST', '/graphql/admin', self::SELF, [
-                'json' => ['query' => 'query($id: ID!) { file(id: $id) { name } }', 'variables' => ['id' => $fileId]],
-            ])->toArray(false);
-        } catch (ExceptionInterface) {
-            return null;
-        }
-        $name = $answer['data']['file']['name'] ?? null;
-
-        return is_string($name) && $name !== '' ? $name : null;
+        return new FileLookup($access, $access === FileAccess::Readable && $name !== '' ? $name : null);
     }
 
     /**

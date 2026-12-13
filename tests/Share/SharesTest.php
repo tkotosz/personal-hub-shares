@@ -59,6 +59,14 @@ final class SharesTest extends KernelTestCase
         return $this->db->fetchFirstColumn("SELECT body::jsonb->>'type' FROM messenger_messages WHERE queue_name = 'outbox' AND body::jsonb->>'subject' = ? ORDER BY id", [$id]);
     }
 
+    public function testTheNameComesFromTheFilePathHeaderAndMayBeAnyName(): void
+    {
+        $payload = $this->create(Caller::service('wornways'), '0193c1a0-0000-7000-8000-000000000004');
+
+        self::assertSame([], $payload['userErrors']);
+        self::assertSame('Ősz túra, 2026.mp4', $payload['share']['fileName']);
+    }
+
     public function testTheOwnerSharesAnyFile(): void
     {
         $payload = $this->create(Caller::owner(), self::NOTE);

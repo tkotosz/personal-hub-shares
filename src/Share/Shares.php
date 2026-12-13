@@ -33,7 +33,8 @@ final class Shares
         if ($expiresInDays !== null && ($expiresInDays < 1 || $expiresInDays > self::MAX_DAYS)) {
             return self::failed(['input', 'expiresInDays'], 'OUT_OF_RANGE', sprintf('Between 1 and %d days, or null for never.', self::MAX_DAYS));
         }
-        $error = match ($this->files->access($caller, $fileId)) {
+        $file = $this->files->lookup($caller, $fileId);
+        $error = match ($file->access) {
             FileAccess::Readable => null,
             FileAccess::NotFound => ['NOT_FOUND', 'No file with this id.'],
             FileAccess::Forbidden => ['FORBIDDEN', 'The caller may not read this file, so it may not share it.'],
@@ -44,7 +45,7 @@ final class Shares
         }
         $id = Uuid::v7()->toRfc4122();
         $token = rtrim(strtr(base64_encode(random_bytes(16)), '+/', '-_'), '=');
-        $name = $this->files->name($fileId) ?? $fileId;
+        $name = $file->name ?? $fileId;
 
         $this->db->transactional(function (Connection $db) use ($id, $token, $fileId, $name, $caller, $expiresInDays): void {
             $db->executeStatement(
