@@ -54,8 +54,9 @@ The shares screens are in the admin app (`personal-hub-admin`); its tools for Cl
 - The public route only reads, and answers the same 404 for unknown, expired and revoked links.
 - Files of active types (HTML, SVG, XML) are sent as downloads, never shown; every answer has
   `X-Robots-Tag: noindex`, a sandboxing Content-Security-Policy and no referrer. Video and
-  audio alone get `media-src 'self'` and `sandbox allow-same-origin`: the browser's own player
-  page loads the file again as media, and fails without them (scripts stay blocked).
+  audio alone get `default-src 'none'; media-src 'self'` without `sandbox`: the browser's own
+  player page loads the file again as media, and Safari's player shows only a small frame
+  without controls in a sandboxed page.
 - Every change others may care about is an event dispatched to the `outbox` transport, in the
   same transaction (`shares.share.created`, `.revoked`, `.purged`).
 - The broker user may only use the `events` exchange and names starting with `shares.`.

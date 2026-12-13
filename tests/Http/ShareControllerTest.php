@@ -94,7 +94,7 @@ final class ShareControllerTest extends WebTestCase
         $share = $this->share(self::VIDEO);
         $this->browser->request('GET', '/' . $share['token']);
         self::assertSame(
-            "default-src 'none'; media-src 'self'; sandbox allow-same-origin",
+            "default-src 'none'; media-src 'self'",
             $this->browser->getInternalResponse()->getHeader('content-security-policy'),
         );
     }
