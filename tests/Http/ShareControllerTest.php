@@ -14,6 +14,7 @@ use Symfony\Bundle\FrameworkBundle\Test\WebTestCase;
 final class ShareControllerTest extends WebTestCase
 {
     private const VIDEO = '0193c1a0-0000-7000-8000-000000000001';
+    private const NOTE = '0193c1a0-0000-7000-8000-000000000002';
     private const SVG = '0193c1a0-0000-7000-8000-000000000003';
     private const BYTES = 'not really a video, 0123456789';
 
@@ -86,6 +87,23 @@ final class ShareControllerTest extends WebTestCase
         $this->browser->request('GET', '/' . $share['token']);
         self::assertSame("attachment; filename*=UTF-8''map.svg", $this->browser->getInternalResponse()->getHeader('content-disposition'));
         self::assertStringContainsString('sandbox', (string) $this->browser->getInternalResponse()->getHeader('content-security-policy'));
+    }
+
+    public function testTheBrowsersPlayerPageMayLoadAVideoFromTheLink(): void
+    {
+        $share = $this->share(self::VIDEO);
+        $this->browser->request('GET', '/' . $share['token']);
+        self::assertSame(
+            "default-src 'none'; media-src 'self'; sandbox allow-same-origin",
+            $this->browser->getInternalResponse()->getHeader('content-security-policy'),
+        );
+    }
+
+    public function testOtherFilesKeepTheStrictPolicy(): void
+    {
+        $share = $this->share(self::NOTE);
+        $this->browser->request('GET', '/' . $share['token']);
+        self::assertSame("default-src 'none'; sandbox", $this->browser->getInternalResponse()->getHeader('content-security-policy'));
     }
 
     public function testUnknownRevokedAndExpiredLinksAllGetTheSame404(): void

@@ -29,6 +29,19 @@ final class ShareController
     /** Types a browser would run (scripts in HTML, SVG, XML): downloaded, never shown. */
     private const ACTIVE_TYPES = '~^(text/html|application/xhtml\+xml|image/svg\+xml|text/xml|application/xml)~i';
 
+    /** Types a browser plays in a player page of its own. */
+    private const MEDIA_TYPES = '~^(video|audio)/~i';
+
+    /** Every answer: nothing may load, and the page is sandboxed (no scripts, forms or plugins). */
+    private const POLICY = "default-src 'none'; sandbox";
+
+    /**
+     * Video and audio: the browser's player page loads the file again as media, so that load is
+     * allowed, from this origin only. `allow-same-origin` keeps the page on this origin (in a
+     * plain sandbox it is `null` and the load fails as cross-origin); scripts stay blocked.
+     */
+    private const MEDIA_POLICY = "default-src 'none'; media-src 'self'; sandbox allow-same-origin";
+
     public function __construct(
         private readonly ShareQueries $queries,
         private readonly FilesClient $files,
@@ -72,6 +85,9 @@ final class ShareController
         $type = $out['content-type'] ?? 'application/octet-stream';
         $disposition = preg_match(self::ACTIVE_TYPES, $type) === 1 ? 'attachment' : 'inline';
         $out['Content-Disposition'] = sprintf("%s; filename*=UTF-8''%s", $disposition, rawurlencode($share['fileName']));
+        if (preg_match(self::MEDIA_TYPES, $type) === 1) {
+            $out['Content-Security-Policy'] = self::MEDIA_POLICY;
+        }
 
         if ($request->isMethod('HEAD')) {
             return new Response('', $status, $out);
@@ -92,7 +108,7 @@ final class ShareController
             'X-Robots-Tag' => 'noindex, nofollow',
             'X-Content-Type-Options' => 'nosniff',
             'Referrer-Policy' => 'no-referrer',
-            'Content-Security-Policy' => "default-src 'none'; sandbox",
+            'Content-Security-Policy' => self::POLICY,
             'Cache-Control' => 'private, max-age=0',
         ];
     }
