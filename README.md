@@ -13,5 +13,26 @@ revoked. The owner sees and revokes every link in the admin app.
 - The public route streams the file from the files service with `Range` passed on (a video plays
   from any point); views are counted from requests that start at the beginning of the file.
 
-A platform service: personal-hub runs it from a pinned image of this repository (no deploy of
-its own). See `AGENTS.md` for building, testing, `make dev` and releases.
+See `AGENTS.md` for testing and releases.
+
+## The image
+
+`tkotosz/personal-hub-shares:X.Y.Z`, published by the release `vX.Y.Z`. HTTP on port 8080: `/graphql/admin`, `/mcp-tools/admin.graphql`, the public `/<token>`, `/health`, `/metrics`.
+
+| Setting | What it is |
+|---|---|
+| `DATABASE_URL` | PostgreSQL, `postgresql://user:password@host:5432/database` |
+| `MESSAGE_BROKER_DSN` | RabbitMQ, naming the events exchange: `amqp://user:password@host:5672/%2f/events` |
+| `SERVICE_TOKEN_SECRET` | What the callers' identity tokens are checked with |
+| `MESSAGE_BROKER_HOST` | The broker's host name |
+| `APP_SECRET` | Symfony's secret |
+| `FILES_URL` | The hub's files service, `http://files:8080` |
+| `SHARE_BASE_URL` | The public base of the links, `https://share.<domain>` |
+
+| Command | When |
+|---|---|
+| (the image's own) | The HTTP server |
+| `bin/console doctrine:migrations:migrate --no-interaction --allow-no-migration` | Once before each new version starts, with `messenger:setup-transports events` |
+| `bin/console messenger:consume outbox scheduler_default` | Always running: sends the events, runs the scheduled jobs |
+
+It keeps nothing outside its database.
