@@ -1,8 +1,7 @@
 # AGENTS.md
 
 shares is a platform service of personal-hub (`tkotosz/personal-hub`; its
-`docs/architecture.md`, "Platform services": the platform runs it from a pinned image of this
-repository, no deploy of its own): public links to private
+`docs/architecture.md`, "Platform services"): public links to private
 files of the files service. A headless GraphQL subgraph (Symfony on FrankenPHP, built from the
 hello template) with an outbox for its events, and the one public route to private files,
 `share.<domain>/<token>`. personal-hub's `docs/architecture.md` and `contract/files.md` are the
@@ -15,16 +14,15 @@ source of truth for the service contract, identity tokens and the files service'
   `tests/bootstrap.php` inside the test container on port 58300). No platform needed. Tests run
   in transactions that are rolled back.
 - `make lint` — PHPStan.
-- `make image` — builds the release image locally, `tkotosz/personal-hub-shares:<VERSION>` (the
-  Makefile's `VERSION`), as the image workflow publishes it; personal-hub's `compose.yaml` pins
-  that tag.
-- `make dev` — with personal-hub running beside this repository (`../personal-hub` or
-  `PLATFORM_DIR`): runs this checkout's build in the platform instead of the pinned image
-  (`compose.platform-dev.yaml`), then composes the schemas; `make dev-stop` goes back.
-- **A release:** bump `VERSION`, commit, tag `v<VERSION>`, push (the image workflow publishes
-  it), then bump the pin in personal-hub's `compose.yaml`. How the platform runs shares
-  (environment, labels with the public route, its settings in
-  `var/platform-services/shares.env`) is in personal-hub.
+
+**This repository builds a Docker image and knows nothing of where or how it runs.** What the image accepts is
+in the README ("The image"): keep it in step with the code. Which version runs, with which settings,
+containers, labels and volumes, is decided in personal-hub (`services/shares.yaml`), and so is running this
+checkout on the local hub (there: `make dev service=shares`).
+
+**A release** is a GitHub release `vX.Y.Z` on `main` (`gh release create v1.2.3 --generate-notes`): it runs the
+checks and publishes `tkotosz/personal-hub-shares:X.Y.Z`, once; the tag is the only version. Its notes say
+when a release needs a new setting, container or event label, which then changes in personal-hub with the version.
 
 The shares screens are in the admin app (`personal-hub-admin`); its tools for Claude are
 `mcp-tools/admin.graphql` (`GET /mcp-tools/admin.graphql`; `shares_create` is marked
@@ -43,10 +41,9 @@ The shares screens are in the admin app (`personal-hub-admin`); its tools for Cl
 - `src/Http/ShareController.php`: the public route; `GraphQLController.php`: the admin
   subgraph; `OperationsController.php`: health and metrics.
 - `mcp-tools/admin.graphql`: its tools for Claude (`McpToolsController` serves it).
-- `compose.test.yaml`: the standalone checks; `compose.platform-dev.yaml`: `make dev`'s image
-  swap. The platform's definition (labels for the subgraph, metrics, the files grant and the
-  public route: only paths of 22-character tokens reach the service from outside) is in
-  personal-hub's `compose.yaml`.
+- `compose.test.yaml`: the standalone checks.
+- The public route is narrow on purpose: only paths of 22-character tokens reach the service from
+  outside (its labels, in personal-hub's `services/shares.yaml`).
 
 ## Rules that are easy to break
 

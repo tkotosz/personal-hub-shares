@@ -1,28 +1,8 @@
-# shares's tasks. `make test` and `make lint` run on their own; `make dev` puts this checkout's
-# build into personal-hub's running platform (../personal-hub, or PLATFORM_DIR).
+# The tasks of shares. They need only Docker.
 export HOST_UID := $(shell id -u)
 export HOST_GID := $(shell id -g)
-PLATFORM_DIR ?= ../personal-hub
-IMAGE := tkotosz/personal-hub-shares
-# This repository's release: personal-hub's compose.yaml pins tkotosz/personal-hub-shares:<VERSION>
-# (a release: bump it, tag vVERSION, push; the image workflow publishes it).
-VERSION := 0.2.0
-PLATFORM := docker compose --project-directory $(PLATFORM_DIR) -f $(PLATFORM_DIR)/compose.yaml
-CONTAINERS := shares-migrate shares shares-worker
 
-.PHONY: image dev dev-stop test lint
-
-image: ## Build the release image locally, as the image workflow publishes it ($(IMAGE):$(VERSION))
-	docker build -q --target prod -t $(IMAGE):$(VERSION) .
-
-dev: ## Run this checkout's build in personal-hub's running platform instead of the pinned image
-	docker build -q --target prod -t $(IMAGE):dev .
-	$(PLATFORM) -f $(CURDIR)/compose.platform-dev.yaml up -d --wait $(CONTAINERS)
-	$(MAKE) -C $(PLATFORM_DIR) compose-schema
-
-dev-stop: ## Back to the pinned image in personal-hub's platform
-	$(PLATFORM) up -d --wait $(CONTAINERS)
-	$(MAKE) -C $(PLATFORM_DIR) compose-schema
+.PHONY: test lint
 
 test: ## PHPUnit on its own (compose.test.yaml: a PostgreSQL and a stand-in files service; no platform needed)
 	docker compose -f compose.test.yaml build -q shares-test
