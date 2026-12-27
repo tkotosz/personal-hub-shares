@@ -8,14 +8,16 @@ type File @key(fields: "id", resolvable: false) {
   id: ID!
 }
 
-"A public link to one file: anyone with the link can download the file until it expires or is revoked."
+"A public link to one file: anyone with the link can download the file, or see it as a page (`asPage`), until it expires or is revoked."
 type Share @key(fields: "id") {
   id: ID!
   "The public address: https://share.<domain>/<token>."
   url: String!
   file: File!
-  "The file's name when the link was made (the download's name)."
+  "The file's name when it was put behind the link (the download's name)."
   fileName: String!
+  "The link opens the HTML file as a page, with its own styles and scripts. Every other link downloads HTML."
+  asPage: Boolean!
   "Who made the link: `owner`, or a service's name."
   createdBy: String!
   createdAt: DateTime!
@@ -55,6 +57,8 @@ input CreateShareInput {
   fileId: ID!
   "Days until the link stops working, 1 to 3650; null: never."
   expiresInDays: Int = 30
+  "Open the file as a page instead of downloading it: only the owner, only an HTML file (text/html)."
+  asPage: Boolean = false
 }
 
 type Query {
@@ -66,6 +70,8 @@ type Query {
 type Mutation {
   "A new public link to a file the caller may read."
   createShare(input: CreateShareInput!): SharePayload!
+  "Puts another file behind the link: the same address and end, a new version. A page's new file has to be HTML too, and only the owner changes a page."
+  updateShare(id: ID!, fileId: ID!): SharePayload!
   "The link stops working at once. The owner revokes any link; a service only its own."
   revokeShare(id: ID!): SharePayload!
 }

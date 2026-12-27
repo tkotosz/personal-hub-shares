@@ -17,6 +17,11 @@ final class SharesTest extends KernelTestCase
 {
     private const VIDEO = '0193c1a0-0000-7000-8000-000000000001';
     private const NOTE = '0193c1a0-0000-7000-8000-000000000002';
+    private const SVG = '0193c1a0-0000-7000-8000-000000000003';
+    private const PLAN = '0193c1a0-0000-7000-8000-000000000005';
+    private const PLAN_2 = '0193c1a0-0000-7000-8000-000000000006';
+    private const XHTML = '0193c1a0-0000-7000-8000-000000000008';
+    private const REPORT = '0193c1a0-0000-7000-8000-000000000009';
 
     private Connection $db;
     private ShareSchemas $schemas;
@@ -129,6 +134,111 @@ final class SharesTest extends KernelTestCase
         self::assertSame([], $again['userErrors'], 'revoking twice is fine');
         self::assertSame(['shares.share.created', 'shares.share.revoked'], $this->events($id));
         self::assertSame(0, $this->as(Caller::owner(), '{ shares(activeOnly: true) { totalCount } }')['data']['shares']['totalCount']);
+    }
+
+    /** @return array<string, mixed> the createShare payload */
+    private function createPage(Caller $caller, string $fileId): array
+    {
+        return $this->as($caller, 'mutation($f: ID!) { createShare(input: { fileId: $f, asPage: true }) {
+            share { id url asPage fileName file { id } expiresAt } userErrors { code path } } }', ['f' => $fileId])['data']['createShare'];
+    }
+
+    /** @return array<string, mixed> the updateShare payload */
+    private function move(Caller $caller, string $id, string $fileId): array
+    {
+        return $this->as($caller, 'mutation($id: ID!, $f: ID!) { updateShare(id: $id, fileId: $f) {
+            share { id url asPage fileName file { id } expiresAt } userErrors { code path } } }', ['id' => $id, 'f' => $fileId])['data']['updateShare'];
+    }
+
+    public function testALinkIsNoPageUnlessAskedFor(): void
+    {
+        $id = $this->create(Caller::owner(), self::PLAN)['share']['id'];
+        self::assertFalse($this->as(Caller::owner(), 'query($id: ID!) { share(id: $id) { asPage } }', ['id' => $id])['data']['share']['asPage']);
+    }
+
+    public function testTheOwnerMakesAnHtmlFileAPage(): void
+    {
+        $payload = $this->createPage(Caller::owner(), self::PLAN);
+        self::assertSame([], $payload['userErrors']);
+        self::assertTrue($payload['share']['asPage']);
+    }
+
+    public function testOnlyHtmlCanBeAPage(): void
+    {
+        foreach ([self::NOTE, self::SVG, self::XHTML, self::VIDEO] as $file) {
+            self::assertSame([['code' => 'NOT_HTML', 'path' => ['input', 'fileId']]], $this->createPage(Caller::owner(), $file)['userErrors']);
+        }
+    }
+
+    public function testAServiceCannotMakeAPageEvenOfItsOwnFile(): void
+    {
+        $wornways = Caller::service('wornways');
+        self::assertSame([], $this->create($wornways, self::REPORT)['userErrors'], 'a download of it is fine');
+        self::assertSame([['code' => 'FORBIDDEN', 'path' => ['input', 'asPage']]], $this->createPage($wornways, self::REPORT)['userErrors']);
+    }
+
+    public function testAPageMovesToANewVersionWithTheSameAddressAndEnd(): void
+    {
+        $page = $this->createPage(Caller::owner(), self::PLAN)['share'];
+
+        $moved = $this->move(Caller::owner(), $page['id'], self::PLAN_2);
+        self::assertSame([], $moved['userErrors']);
+        self::assertSame(self::PLAN_2, $moved['share']['file']['id']);
+        self::assertSame('plan-2.html', $moved['share']['fileName']);
+        self::assertTrue($moved['share']['asPage']);
+        self::assertSame([$page['url'], $page['expiresAt']], [$moved['share']['url'], $moved['share']['expiresAt']]);
+
+        self::assertSame([], $this->move(Caller::owner(), $page['id'], self::PLAN_2)['userErrors'], 'the same file again is fine');
+        self::assertSame(['shares.share.created', 'shares.share.updated'], $this->events($page['id']));
+    }
+
+    public function testAPageMovesOnlyToHtml(): void
+    {
+        $id = $this->createPage(Caller::owner(), self::PLAN)['share']['id'];
+        self::assertSame([['code' => 'NOT_HTML', 'path' => ['fileId']]], $this->move(Caller::owner(), $id, self::SVG)['userErrors']);
+        self::assertSame([['code' => 'NOT_FOUND', 'path' => ['fileId']]], $this->move(Caller::owner(), $id, '0193c1a0-0000-7000-8000-00000000ffff')['userErrors']);
+        self::assertSame(['shares.share.created'], $this->events($id));
+    }
+
+    public function testADownloadLinkStaysADownloadWhenItMovesToHtml(): void
+    {
+        $id = $this->create(Caller::owner(), self::NOTE)['share']['id'];
+        $moved = $this->move(Caller::owner(), $id, self::PLAN);
+        self::assertSame([], $moved['userErrors']);
+        self::assertFalse($moved['share']['asPage']);
+    }
+
+    public function testALinkThatEndedDoesNotMove(): void
+    {
+        $revoked = $this->createPage(Caller::owner(), self::PLAN)['share']['id'];
+        $this->as(Caller::owner(), 'mutation($id: ID!) { revokeShare(id: $id) { share { id } } }', ['id' => $revoked]);
+        $expired = $this->createPage(Caller::owner(), self::PLAN)['share']['id'];
+        $this->db->executeStatement("UPDATE shares SET expires_at = now() - interval '1 second' WHERE id = ?", [$expired]);
+        foreach ([$revoked, $expired] as $id) {
+            self::assertSame([['code' => 'NOT_ACTIVE', 'path' => ['id']]], $this->move(Caller::owner(), $id, self::PLAN_2)['userErrors']);
+        }
+    }
+
+    public function testAServiceMovesOnlyItsOwnLinksAndNoPage(): void
+    {
+        $wornways = Caller::service('wornways');
+        $owners = $this->createPage(Caller::owner(), self::PLAN)['share']['id'];
+        self::assertSame('NOT_FOUND', $this->move($wornways, $owners, self::REPORT)['userErrors'][0]['code']);
+
+        $its = $this->create($wornways, self::VIDEO)['share']['id'];
+        self::assertSame('FORBIDDEN', $this->move($wornways, $its, self::PLAN)['userErrors'][0]['code'], 'a file it may not read');
+        self::assertSame([], $this->move($wornways, $its, self::REPORT)['userErrors']);
+
+        $this->db->executeStatement('UPDATE shares SET as_page = true WHERE id = ?', [$its]);
+        self::assertSame([['code' => 'FORBIDDEN', 'path' => ['id']]], $this->move($wornways, $its, self::REPORT)['userErrors']);
+    }
+
+    /** The automations' steps run these tools as the owner: none of them may make or change a page. */
+    public function testTheServicesOwnToolsKnowNoPages(): void
+    {
+        $tools = (string) file_get_contents(dirname(__DIR__, 2) . '/mcp-tools/admin.graphql');
+        self::assertStringNotContainsString('asPage:', $tools);
+        self::assertStringNotContainsString('updateShare', $tools);
     }
 
     public function testWithoutAnIdentityOnlyTheSchemaAnswers(): void

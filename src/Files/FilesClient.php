@@ -27,15 +27,16 @@ final class FilesClient
     }
 
     /**
-     * One `HEAD /ids/<id>` with the caller's token: whether the caller may read the file, and
-     * its name (the last segment of `X-File-Path`, percent-encoded there).
+     * One `HEAD /ids/<id>` with the caller's token: whether the caller may read the file, its
+     * name (the last segment of `X-File-Path`, percent-encoded there) and its media type.
      */
     public function lookup(Caller $caller, string $fileId): FileLookup
     {
         try {
             $response = $this->request('HEAD', '/ids/' . rawurlencode($fileId), $caller->name);
             $status = $response->getStatusCode();
-            $path = $response->getHeaders(false)['x-file-path'][0] ?? null;
+            $headers = $response->getHeaders(false);
+            $path = $headers['x-file-path'][0] ?? null;
         } catch (ExceptionInterface) {
             return new FileLookup(FileAccess::Unavailable, null);
         }
@@ -48,7 +49,9 @@ final class FilesClient
         $segments = is_string($path) ? explode('/', $path) : [];
         $name = rawurldecode((string) end($segments));
 
-        return new FileLookup($access, $access === FileAccess::Readable && $name !== '' ? $name : null);
+        return $access === FileAccess::Readable
+            ? new FileLookup($access, $name !== '' ? $name : null, $headers['content-type'][0] ?? null)
+            : new FileLookup($access, null);
     }
 
     /**

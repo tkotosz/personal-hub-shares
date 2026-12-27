@@ -49,12 +49,17 @@ The shares screens are in the admin app (`personal-hub-admin`); its tools for Cl
 
 - No login code: the gateways send the owner's identity token; services send their own.
 - The public route only reads, and answers the same 404 for unknown, expired and revoked links.
-- Files of active types (HTML, SVG, XML) are sent as downloads, never shown; every answer has
+- Files of active types (HTML, SVG, XML) are sent as downloads, never shown, with one exception: an
+  HTML file behind a link the owner made a page (`asPage`; no service can, and the tools in
+  `mcp-tools/` can't either). A page gets `PAGE_POLICY`: its own styles and scripts, pictures and
+  embedded pages, no requests or forms. Never `sandbox` there: it also holds for what is embedded,
+  and embedded maps stay blank.
+- Every other answer has
   `X-Robots-Tag: noindex`, a sandboxing Content-Security-Policy and no referrer. Video and
   audio alone get `default-src 'none'; media-src 'self'` without `sandbox`: the browser's own
   player page loads the file again as media, and Safari's player shows only a small frame
   without controls in a sandboxed page.
 - Every change others may care about is an event dispatched to the `outbox` transport, in the
-  same transaction (`shares.share.created`, `.revoked`, `.purged`).
+  same transaction (`shares.share.created`, `.updated`, `.revoked`, `.purged`).
 - The broker user may only use the `events` exchange and names starting with `shares.`.
 - Configuration comes from environment variables only; secrets never go into git.

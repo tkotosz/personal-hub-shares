@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace App\Http;
 
+use App\Files\FileLookup;
 use App\Files\FilesClient;
 use App\Share\ShareQueries;
 use Psr\Log\LoggerInterface;
@@ -26,13 +27,13 @@ final class ShareController
     /** Passed on from the files service as they are. */
     private const HEADERS = ['content-type', 'content-length', 'content-range', 'accept-ranges', 'etag', 'last-modified'];
 
-    /** Types a browser would run (scripts in HTML, SVG, XML): downloaded, never shown. */
+    /** Types a browser would run (scripts in HTML, SVG, XML): downloaded, unless the owner made the link a page. */
     private const ACTIVE_TYPES = '~^(text/html|application/xhtml\+xml|image/svg\+xml|text/xml|application/xml)~i';
 
     /** Types a browser plays in a player page of its own. */
     private const MEDIA_TYPES = '~^(video|audio)/~i';
 
-    /** Every answer: nothing may load, and the page is sandboxed (no scripts, forms or plugins). */
+    /** Every other answer: nothing may load, and the page is sandboxed (no scripts, forms or plugins). */
     private const POLICY = "default-src 'none'; sandbox";
 
     /**
@@ -43,6 +44,14 @@ final class ShareController
      * video or audio file, which has no scripts of its own.
      */
     private const MEDIA_POLICY = "default-src 'none'; media-src 'self'";
+
+    /**
+     * An HTML file the owner chose to show as a page: its own styles and scripts, pictures, and what it embeds (maps).
+     * Its scripts can't call any address, it can't send a form, and it can't be embedded itself. No `sandbox`: that
+     * would hold for what is embedded too, and embedded maps stay blank in it.
+     */
+    private const PAGE_POLICY = "default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'; img-src data: https:;"
+        . " font-src data:; frame-src https:; connect-src 'none'; form-action 'none'; base-uri 'none'; frame-ancestors 'none'";
 
     public function __construct(
         private readonly ShareQueries $queries,
@@ -85,10 +94,15 @@ final class ShareController
             }
         }
         $type = $out['content-type'] ?? 'application/octet-stream';
-        $disposition = preg_match(self::ACTIVE_TYPES, $type) === 1 ? 'attachment' : 'inline';
+        // The type is looked at again: what is behind the link now decides, not what was there when it was made.
+        $isPage = $share['asPage'] && FileLookup::isHtmlType($type);
+        $disposition = !$isPage && preg_match(self::ACTIVE_TYPES, $type) === 1 ? 'attachment' : 'inline';
         $out['Content-Disposition'] = sprintf("%s; filename*=UTF-8''%s", $disposition, rawurlencode($share['fileName']));
         if (preg_match(self::MEDIA_TYPES, $type) === 1) {
             $out['Content-Security-Policy'] = self::MEDIA_POLICY;
+        }
+        if ($isPage) {
+            $out['Content-Security-Policy'] = self::PAGE_POLICY;
         }
 
         if ($request->isMethod('HEAD')) {
