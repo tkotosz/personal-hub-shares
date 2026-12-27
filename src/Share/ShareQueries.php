@@ -59,12 +59,17 @@ final class ShareQueries
         return $row === false ? null : $this->share($row);
     }
 
-    /** @return ?array{id: string, fileId: string, fileName: string} the link when it works (not revoked, not expired) */
+    /** @return ?array{id: string, fileId: string, fileName: string, asPage: bool} the link when it works (not revoked, not expired) */
     public function findActiveByToken(string $token): ?array
     {
-        $row = $this->db->fetchAssociative('SELECT id, file_id, file_name FROM shares WHERE token = ? AND ' . self::ACTIVE, [$token]);
+        $row = $this->db->fetchAssociative('SELECT id, file_id, file_name, as_page FROM shares WHERE token = ? AND ' . self::ACTIVE, [$token]);
 
-        return $row === false ? null : ['id' => (string) $row['id'], 'fileId' => (string) $row['file_id'], 'fileName' => (string) $row['file_name']];
+        return $row === false ? null : [
+            'id' => (string) $row['id'],
+            'fileId' => (string) $row['file_id'],
+            'fileName' => (string) $row['file_name'],
+            'asPage' => (bool) $row['as_page'],
+        ];
     }
 
     public function recordView(string $id): void
@@ -83,6 +88,7 @@ final class ShareQueries
             'url' => rtrim($this->shareBaseUrl, '/') . '/' . $row['token'],
             'file' => ['id' => (string) $row['file_id']],
             'fileName' => (string) $row['file_name'],
+            'asPage' => (bool) $row['as_page'],
             'createdBy' => (string) $row['created_by'],
             'createdAt' => self::time($row['created_at']),
             'expiresAt' => self::time($row['expires_at']),

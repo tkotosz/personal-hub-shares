@@ -45,7 +45,9 @@ final class ShareSchemas
                 $need(),
                 $args['input']['fileId'],
                 $args['input']['expiresInDays'] ?? null,
+                (bool) ($args['input']['asPage'] ?? false),
             ),
+            'Mutation.updateShare' => fn ($root, array $args): array => $this->shares->moveTo($need(), $args['id'], $args['fileId']),
             'Mutation.revokeShare' => fn ($root, array $args): array => $this->shares->revoke($need(), $args['id']),
         ], [
             'Share' => fn (array $key): ?array => $visible($this->queries->find((string) $key['id'])),

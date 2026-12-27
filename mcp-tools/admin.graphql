@@ -1,7 +1,8 @@
 # The shares service's tools for Claude: public links to the owner's files. `{ADMIN_URL}` is the
 # admin app's address. shares_create publishes a private file to anyone with the link, so it is
 # marked `confirm: "always"` (the Claude app asks the owner every time); shares_revoke, which
-# cannot be undone, counts as destructive by its name.
+# cannot be undone, counts as destructive by its name. Links that open as a page are left out on
+# purpose: automations run these tools as the owner, and a page is the owner's choice every time.
 
 query SharesList($first: Int = 20, $after: String, $fileId: ID, $activeOnly: Boolean = false)
 @mcpTool(name: "shares_list", description: "Lists the public links to the owner's files, newest first: the link (url), the file (fileName, file.id), who made it (`owner` or a service's name), when it expires (null: never), whether it was revoked, how often it was downloaded. `fileId` limits to one file, `activeOnly` to links that still work. The owner manages them at {ADMIN_URL}/shares.") {

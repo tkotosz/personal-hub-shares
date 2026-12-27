@@ -14,6 +14,11 @@ const FIXTURES = [
     '0193c1a0-0000-7000-8000-000000000002' => ['notes/private.txt', 'text/plain', 'a note'],
     '0193c1a0-0000-7000-8000-000000000003' => ['wornways/map.svg', 'image/svg+xml', '<svg xmlns="http://www.w3.org/2000/svg"/>'],
     '0193c1a0-0000-7000-8000-000000000004' => ['wornways/videos/Ősz túra, 2026.mp4', 'video/mp4', 'autumn'],
+    '0193c1a0-0000-7000-8000-000000000005' => ['trips/plan.html', 'text/html; charset=utf-8', '<!doctype html><title>Plan</title><p>First version'],
+    '0193c1a0-0000-7000-8000-000000000006' => ['trips/plan-2.html', 'text/html', '<!doctype html><title>Plan</title><p>Second version'],
+    '0193c1a0-0000-7000-8000-000000000007' => ['wornways/feed.xml', 'application/xml', '<feed/>'],
+    '0193c1a0-0000-7000-8000-000000000008' => ['wornways/page.xhtml', 'application/xhtml+xml', '<html xmlns="http://www.w3.org/1999/xhtml"/>'],
+    '0193c1a0-0000-7000-8000-000000000009' => ['wornways/report.html', 'text/html', '<!doctype html><title>Report</title>'],
 ];
 
 function token(string $caller): string
